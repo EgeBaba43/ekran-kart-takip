@@ -12,13 +12,6 @@ HEDEF_FIYAT = 35000
 
 SITELER = [
     {
-        "ad": "Vatan Bilgisayar",
-        "url": "https://www.vatanbilgisayar.com/ekran-kartlari/?opf=p44182%2Cp23560%2F&srt=UP",
-        "kart": ".product-list",
-        "baslik": ".product-list__product-name",
-        "fiyat": ".product-list__price",
-    },
-    {
         "ad": "Gaming.gen.tr",
         "url": "https://www.gaming.gen.tr/kategori/bilgisayar-bilesenleri/ekran-karti/?grafik-islemci-modeli=geforce-rtx-5060-ti-16gb&grafik-islemci-serisi=geforce-rtx-50-serisi&orderby=price",
         "kart": "li.product",
@@ -26,39 +19,25 @@ SITELER = [
         "fiyat": "ins .woocommerce-Price-amount, .price .woocommerce-Price-amount",
     },
     {
-        "ad": "İncehesap",
-        "url": "https://www.incehesap.com/ekran-karti-fiyatlari/ozellik-3192,42404,99594/sirala-ucuz/",
-        "kart": "a.product, .product-item",
-        "baslik": "h3, .product-title",
-        "fiyat": ".product-price, .price",
+        "ad": "Tebilon",
+        "url": "https://www.tebilon.com/arama?q=5060+ti+16gb",
+        "kart": ".product-item, .product-card, .product",
+        "baslik": ".product-title, .product-name, h3, h2",
+        "fiyat": ".product-price, .price, .current-price",
     },
     {
-        "ad": "Amazon TR",
-        "url": "https://www.amazon.com.tr/s?k=rtx+5060+ti+16+gb&i=computers&rh=n%3A12601951031&s=price-asc-rank",
-        "kart": "div[data-component-type='s-search-result']",
-        "baslik": "h2",
-        "fiyat": ".a-price-whole",
+        "ad": "Sinerji",
+        "url": "https://www.sinerji.gen.tr/Arama?s=5060%20ti%2016gb&sort=price-asc",
+        "kart": ".product, .product-item",
+        "baslik": ".title, .product-title, h3",
+        "fiyat": ".price, .product-price",
     },
     {
-        "ad": "N11",
-        "url": "https://www.n11.com/bilgisayar/bilgisayar-bilesenleri/ekran-karti?bellekkapasitesi=16%20GB&grafikislemcisi=Nv%C4%B1d%C4%B1a%20Geforce%20Rtx%205060%20Ti&srt=PRICE_LOW&q=5060+ti+16+gb",
-        "kart": "li.column",
-        "baslik": ".productName",
-        "fiyat": ".newPrice ins, ins",
-    },
-    {
-        "ad": "Hepsiburada",
-        "url": "https://www.hepsiburada.com/ekran-kartlari-c-204?filtreler=grafikislemcisi:Nvidia%E2%82%AC20GeForce%E2%82%AC20RTX%E2%82%AC205060%E2%82%AC20Ti;grafikbellek:16%E2%82%AC20GB&siralama=artanfiyat",
-        "kart": "li[class*='productListContent']",
-        "baslik": "h3",
-        "fiyat": "div[data-test-id='price-current-price']",
-    },
-    {
-        "ad": "Trendyol",
-        "url": "https://www.trendyol.com/sr?wc=108443%2C103662&attr=131%7C1757%2C306%7C10624041%2C1196%7C10630074&sst=PRICE_BY_ASC",
-        "kart": ".p-card-wrppr",
-        "baslik": ".prdct-desc-cntnr-name",
-        "fiyat": ".prc-box-dscntd",
+        "ad": "İtopya",
+        "url": "https://www.itopya.com/AramaSonuclari?text=5060+ti+16gb",
+        "kart": ".product, .product-item",
+        "baslik": ".title, .product-name, h3",
+        "fiyat": ".price, .product-price",
     },
 ]
 
@@ -67,7 +46,7 @@ def telegram_gonder(mesaj):
     requests.post(url, data={"chat_id": CHAT_ID, "text": mesaj})
 
 def fiyat_temizle(metin):
-    metin = metin.split(",")[0]
+    metin = str(metin).split(",")[0].split(".")[0] if isinstance(metin, float) else str(metin).split(",")[0]
     rakamlar = re.sub(r"[^\d]", "", metin)
     return int(rakamlar) if rakamlar else None
 
@@ -78,6 +57,7 @@ def on_alti_gb_mi(baslik):
 bulunanlar = []
 
 with cffi_requests.Session(impersonate="chrome") as oturum:
+    # 1. HTML Siteleri Tara
     for site in SITELER:
         try:
             cevap = oturum.get(site["url"], timeout=20)
@@ -102,9 +82,27 @@ with cffi_requests.Session(impersonate="chrome") as oturum:
                 if fiyat and MIN_FIYAT <= fiyat <= HEDEF_FIYAT and on_alti_gb_mi(baslik):
                     bulunanlar.append(f"🚨 {site['ad']}\n📦 {baslik}\n💰 {fiyat:,} TL\n🔗 {site['url']}")
                     break
-
         except Exception as e:
             print(f"[HATA] {site['ad']}: {e}")
+
+    # 2. Trendyol Arka Plan API'sini Tara
+    try:
+        ty_url = "https://public.trendyol.com/discovery-web-searchgw-service/v2/api/filter/sr?q=5060%20ti%2016gb&sst=PRICE_BY_ASC"
+        ty_cevap = oturum.get(ty_url, timeout=20)
+        if ty_cevap.status_code == 200:
+            urunler = ty_cevap.json().get("result", {}).get("products", [])
+            print(f"[OK] Trendyol API -> {len(urunler)} ürün tarandı.")
+            for u in urunler[:15]:
+                baslik = u.get("name", "")
+                fiyat = int(u.get("price", {}).get("sellingPrice", 0))
+                link = "https://www.trendyol.com" + u.get("url", "")
+                if MIN_FIYAT <= fiyat <= HEDEF_FIYAT and on_alti_gb_mi(baslik):
+                    bulunanlar.append(f"🚨 Trendyol\n📦 {baslik}\n💰 {fiyat:,} TL\n🔗 {link}")
+                    break
+        else:
+            print(f"[ENGEL/HATA] Trendyol API -> HTTP {ty_cevap.status_code}")
+    except Exception as e:
+        print(f"[HATA] Trendyol API: {e}")
 
 if bulunanlar:
     telegram_gonder("\n\n".join(bulunanlar))

@@ -1,13 +1,14 @@
 import os
 import re
 import requests
+from curl_cffi import requests as cffi_requests
 from bs4 import BeautifulSoup
 
 TOKEN = os.environ["TELEGRAM_TOKEN"]
 CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
 
-MIN_FIYAT = 15000   # Yanlışlıkla aksesuar/taksit tutarı çekerse engellemek için
-HEDEF_FIYAT = 35000 # Bu fiyat ve altındakiler için Telegram'a mesaj atar
+MIN_FIYAT = 15000
+HEDEF_FIYAT = 35000
 
 SITELER = [
     {
@@ -61,11 +62,6 @@ SITELER = [
     },
 ]
 
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
-}
-
 def telegram_gonder(mesaj):
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
     requests.post(url, data={"chat_id": CHAT_ID, "text": mesaj})
@@ -81,33 +77,34 @@ def on_alti_gb_mi(baslik):
 
 bulunanlar = []
 
-for site in SITELER:
-    try:
-        cevap = requests.get(site["url"], headers=HEADERS, timeout=20)
-        if cevap.status_code != 200:
-            print(f"[ENGEL/HATA] {site['ad']} -> HTTP {cevap.status_code}")
-            continue
-
-        soup = BeautifulSoup(cevap.text, "html.parser")
-        kartlar = soup.select(site["kart"])
-        print(f"[OK] {site['ad']} -> {len(kartlar)} ürün tarandı.")
-
-        for kart in kartlar[:10]:  # En ucuz ilk 10 ürüne bakar
-            baslik_el = kart.select_one(site["baslik"])
-            fiyat_el = kart.select_one(site["fiyat"])
-
-            if not baslik_el or not fiyat_el:
+with cffi_requests.Session(impersonate="chrome") as oturum:
+    for site in SITELER:
+        try:
+            cevap = oturum.get(site["url"], timeout=20)
+            if cevap.status_code != 200:
+                print(f"[ENGEL/HATA] {site['ad']} -> HTTP {cevap.status_code}")
                 continue
 
-            baslik = baslik_el.get_text(strip=True)
-            fiyat = fiyat_temizle(fiyat_el.get_text(strip=True))
+            soup = BeautifulSoup(cevap.text, "html.parser")
+            kartlar = soup.select(site["kart"])
+            print(f"[OK] {site['ad']} -> {len(kartlar)} ürün tarandı.")
 
-            if fiyat and MIN_FIYAT <= fiyat <= HEDEF_FIYAT and on_alti_gb_mi(baslik):
-                bulunanlar.append(f"🚨 {site['ad']}\n📦 {baslik}\n💰 {fiyat:,} TL\n🔗 {site['url']}")
-                break  # Aynı siteden en ucuz 1 tanesini bildirmesi yeterli
+            for kart in kartlar[:10]:
+                baslik_el = kart.select_one(site["baslik"])
+                fiyat_el = kart.select_one(site["fiyat"])
 
-    except Exception as e:
-        print(f"[HATA] {site['ad']}: {e}")
+                if not baslik_el or not fiyat_el:
+                    continue
+
+                baslik = baslik_el.get_text(strip=True)
+                fiyat = fiyat_temizle(fiyat_el.get_text(strip=True))
+
+                if fiyat and MIN_FIYAT <= fiyat <= HEDEF_FIYAT and on_alti_gb_mi(baslik):
+                    bulunanlar.append(f"🚨 {site['ad']}\n📦 {baslik}\n💰 {fiyat:,} TL\n🔗 {site['url']}")
+                    break
+
+        except Exception as e:
+            print(f"[HATA] {site['ad']}: {e}")
 
 if bulunanlar:
     telegram_gonder("\n\n".join(bulunanlar))
